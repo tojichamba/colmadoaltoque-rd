@@ -1,0 +1,14 @@
+[
+  {
+    "relation": [
+      "delegate_permission/common.handle_all_urls"
+    ],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "app.vercel.colmadoaltoque_rd_app.twa",
+      "sha256_cert_fingerprints": [
+        "B4:D9:E5:4F:26:5B:DA:75:05:5B:CE:49:75:53:63:33:D6:5B:71:BD:F1:AA:28:33:D7:54:C5:DF:4D:D6:65:4E"
+      ]
+    }
+  }
+]

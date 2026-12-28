@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="es-DO"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>ColmadoAlToque RD</title><link rel="manifest" href="manifest.webmanifest"><meta name="theme-color" content="#0b4f4a">
+<style>
+:root{--bg:#f3f6f5;--card:#fff;--ink:#132a28;--mut:#566b68;--brand:#0b4f4a;--sol:#ffc52e;--mal:#b3261e;--line:#cfdbd8}
+*{box-sizing:border-box}body{margin:0;font:16px/1.4 system-ui,sans-serif;background:var(--bg);color:var(--ink)}
+header{background:var(--brand);color:#fff;padding:calc(12px + env(safe-area-inset-top)) 16px 12px;font-size:1.3rem;font-weight:800}
+nav{display:flex;background:var(--brand)}nav button{flex:1;background:none;color:#fff;border:0;border-bottom:4px solid transparent;border-radius:0}nav .on{border-color:var(--sol)}
+main{max-width:560px;margin:auto;padding:12px}
+input,select,textarea,button{font:inherit;padding:11px;border-radius:8px;border:1px solid var(--line);width:100%;margin:4px 0;background:var(--card);color:var(--ink)}
+button{cursor:pointer;font-weight:700}.go{background:var(--sol);border-color:var(--sol);color:#132a28}
+article{background:var(--card);border-left:6px solid var(--brand);border-radius:6px;padding:12px;margin:10px 0}
+.t{font-size:1.8rem;font-weight:800;font-variant-numeric:tabular-nums}.m{color:var(--mut);font-size:.9rem}.mal{color:var(--mal)}label input[type=checkbox]{width:auto}
+a{color:var(--brand);font-weight:700}
+</style></head><body>
+<header>ColmadoAlToque RD</header>
+<nav><button data-v="v">Vecino</button><button data-v="c">Colmado</button><button data-v="d">Entrega</button></nav>
+<main>
+<section id="v">
+ <form id="f">
+  <textarea name="items" placeholder="¿Qué te hace falta? Escríbelo o mándalo por voz"></textarea>
+  <button type="button" id="rec">🎤 Grabar nota de voz (máx. 30 s)</button>
+  <p class="m">Di solo lo que quieres, sin tu dirección ni tu teléfono.</p>
+  <div id="previa" hidden><audio controls style="width:100%"></audio><button type="button" id="borrar">Borrar nota</button></div>
+  <input name="nombre" required placeholder="Tu nombre">
+  <input name="tel" required type="tel" placeholder="WhatsApp, ej: 809-555-0101">
+  <select name="sector"></select>
+  <input name="dir" required placeholder="Calle y número">
+  <input name="ref" required placeholder="Referencia: al lado de la banca…">
+  <select name="pago"><option>Efectivo</option><option>Transferencia</option><option>Fiado</option></select>
+  <label class="m"><input type="checkbox" name="ext"> Si nadie cerca lo toma, buscar hasta 6 km (envío hasta RD$125)</label>
+  <button class="go">Publicar pedido</button>
+ </form>
+ <div id="mios"></div>
+</section>
+<section id="c">
+ <select id="yo"></select>
+ <label class="m"><input type="checkbox" id="ext"> Cobertura extendida (más de 3 km)</label>
+ <button id="skip">Demo: adelantar 1 minuto</button>
+ <div id="radar"></div><button id="exp">Exportar fiados para CobraFácil</button>
+</section>
+<section id="d"><div id="ent"></div></section>
+</main>
+<script>
+const KEY='colmado_v2', MIN=60000;
+const SECT={'Los Mina':[1.2,2.6,4.5],'Alma Rosa':[2.4,.8,3.6],'Invivienda':[4.8,3.9,1.5],'San Isidro':[5.5,4.7,3.4]};
+const COL=['Colmado La Bendición','Colmado Yudelka','Colmado El Primo'];
+// Fiado aprobado de ejemplo (por colmado): teléfono -> límite
+const APROB=[{'8095550101':1500},{},{}];
+let S={p:[],ext:[false,false,false],bloq:[0,0,0],mov:[],skew:0}, yo=0, vista='v', draft={};
+const load=()=>{try{S=JSON.parse(localStorage.getItem(KEY))||S}catch(e){}};
+const save=()=>{S.p.forEach(p=>{if(['entregado','cancelado'].includes(p.estado))delete p.audio});try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){alert('No se pudo guardar: el teléfono se quedó sin espacio para la app.')}render()};
+const now=()=>Date.now()+S.skew, $=s=>document.querySelector(s);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const RD=n=>'RD$'+Number(n).toLocaleString('es-DO');
+const envio=km=>km<=3?50:50+Math.ceil(km-3)*25;
+const tel=t=>t.replace(/\D/g,'').slice(-10);
+const activos=i=>S.p.filter(p=>p.col===i&&['por_aprobar','tomado','camino'].includes(p.estado)).length;
+const saldo=(i,t)=>S.mov.filter(m=>m.col===i&&m.tel===t).reduce((a,m)=>a+m.monto,0);
+const puedeFiar=(p,i,total)=>APROB[i][p.tel]&&saldo(i,p.tel)+total<=APROB[i][p.tel];
+const wa=(t,msg)=>`<a target="_blank" rel="noopener" href="https://wa.me/1${t}?text=${encodeURIComponent(msg)}">WhatsApp</a>`;
+const btn=(a,id,txt,c='')=>`<button class="${c}" data-a="${a}" data-id="${id}">${txt}</button>`;
+
+function tick(){ let cambio=false;
+ for(const p of S.p){ if(p.estado==='por_aprobar'&&now()>=p.limite){liberar(p);cambio=true;continue}
+  if(p.estado!=='publicado'||now()<p.vence)continue;
+  if(p.ronda===1&&p.ext){p.ronda=2;p.vence=now()+3*MIN}else p.estado='expirado';
+  cambio=true }
+ if(cambio)save();
+ document.querySelectorAll('[data-vence]').forEach(e=>{const s=Math.max(0,Math.ceil((e.dataset.vence-now())/1000));e.textContent=Math.floor(s/60)+':'+String(s%60).padStart(2,'0')});
+}
+const liberar=p=>Object.assign(p,{no:[...p.no,p.col],col:null,sub:null,cambio:'',detalle:'',estado:'publicado',ronda:1,vence:now()+2.5*MIN});
+function visible(p){const km=SECT[p.sector][yo];
+ return p.estado==='publicado'&&!p.no.includes(yo)&&km<=6&&(km<=3||(p.ronda===2&&S.ext[yo]&&p.ext))&&(p.pago!=='Fiado'||APROB[yo][p.tel])}
+const card=(p,extra)=>`<article><b>#${p.n} · ${esc(p.detalle||p.items||'Pedido por nota de voz')}</b>${p.audio?`<audio controls style="width:100%" src="${esc(p.audio)}"></audio>`:''}<div class="m">${p.sector} · ${p.pago} · ${p.estado.replace('_',' ')}${p.col!=null?' · '+COL[p.col]:''}</div>${extra}</article>`;
+const total=p=>p.sub+p.envio;
+
+function render(){
+ document.querySelectorAll('section').forEach(s=>s.hidden=s.id!==vista);
+ document.querySelectorAll('nav button').forEach(b=>b.className=b.dataset.v===vista?'on':'');
+ $('#ext').checked=S.ext[yo];
+ $('#mios').innerHTML=S.p.slice().reverse().map(p=>card(p,
+  p.estado==='publicado'?`<div class="t" data-vence="${p.vence}"></div><div class="m">Buscando ${p.ronda===1?'a menos de 3 km':'hasta 6 km'}</div>${btn('cancV',p.id,'Cancelar')}`:
+  p.estado==='por_aprobar'?`${p.cambio?`<p>Cambio propuesto: <b>${esc(p.cambio)}</b></p>`:''}<p>Productos ${RD(p.sub)} + envío ${RD(p.envio)}</p><div class="t">Total ${RD(total(p))}</div><p class="m">Responde en <b data-vence="${p.limite}"></b></p>${btn('si',p.id,p.cambio?'Aprobar cambio y total':'Aprobar total','go')}${btn('no',p.id,'Buscar otro colmado')}${btn('cancV',p.id,'Cancelar pedido')}`:
+  p.estado==='expirado'?`<p class="mal">Nadie lo tomó a tiempo.</p>${btn('rep',p.id,'Publicar de nuevo','go')}`:
+  p.sub!=null?`<p>Productos ${RD(p.sub)} + envío ${RD(p.envio)} = <b>${RD(total(p))}</b></p>`:'')).join('');
+ const lista=S.p.filter(visible);
+ $('#radar').innerHTML=`<p class="m">${activos(yo)} de 3 pedidos activos${S.bloq[yo]>now()?' · <span class="mal">Pausado por cancelar tarde</span>':''}</p>`+
+ (lista.map(p=>{const km=SECT[p.sector][yo],d=draft[p.id]||{};return card(p,
+  `<div class="t" data-vence="${p.vence}"></div><div>${km} km · envío ${RD(envio(km))}</div>
+  <input type="number" min="1" inputmode="numeric" placeholder="Total de productos RD$" data-d="sub" data-id="${p.id}" value="${esc(d.sub||'')}">
+  ${p.items?'':`<input placeholder="Escribe lo que vas a enviar" data-d="det" data-id="${p.id}" value="${esc(d.det||'')}">`}
+  <input placeholder="Cambio de marca o sabor (opcional)" data-d="cam" data-id="${p.id}" value="${esc(d.cam||'')}">
+  ${btn('tomar',p.id,'Tomar y pedir aprobación','go')}${btn('pasar',p.id,'No me interesa')}`)}).join('')||'<p>No hay pedidos en tu radio. Los nuevos salen aquí solos.</p>');
+ $('#ent').innerHTML=S.p.filter(p=>p.col===yo&&['por_aprobar','tomado','camino','entregado'].includes(p.estado)).map(p=>card(p,
+  `<p>${esc(p.nombre)}, ${esc(p.dir)}. ${esc(p.ref)}. ${p.cambio?'Cambio: '+esc(p.cambio):''}</p>
+  <div class="t">${p.pago==='Fiado'?'Anotar':'Cobrar'} ${RD(total(p))}</div>${wa(p.tel,`Hola ${p.nombre}, tu pedido #${p.n} es de ${RD(total(p))}. Te escribe ${COL[yo]}.`)}
+  ${p.estado==='por_aprobar'?`<p class="mal">No despaches todavía: falta que el vecino apruebe.</p>`:''}
+  ${p.estado==='tomado'?`<input placeholder="¿Quién lo lleva? (vacío = entrega propia)" data-d="moto" data-id="${p.id}" value="${esc((draft[p.id]||{}).moto||'')}">${btn('salir',p.id,'Sale el pedido','go')}${btn('soltar',p.id,'Soltar pedido')}`:''}
+  ${p.estado==='camino'?`<p class="m">Lleva: ${esc(p.moto)}</p>${btn('cerrar',p.id,p.pago==='Fiado'?'Entregado, fiado anotado':'Entregado y cobrado','go')}`:''}`)).join('')||'<p>Toma un pedido en la pestaña Colmado para despacharlo.</p>';
+ tick();
+}
+const acciones={
+ cancV:p=>p.estado='cancelado',
+ rep:p=>Object.assign(p,{estado:'publicado',ronda:1,vence:now()+2.5*MIN,no:[]}),
+ si:p=>{if(p.estado!=='por_aprobar'||now()>=p.limite)return 'Se venció el tiempo para aprobar.';p.estado='tomado';p.aprobado=now()},
+ no:p=>{if(p.estado==='por_aprobar')liberar(p)},
+ pasar:p=>p.no.push(yo),
+ tomar:p=>{const d=draft[p.id]||{},sub=Math.round(+d.sub),env=envio(SECT[p.sector][yo]);
+  if(S.bloq[yo]>now())return 'Estás en pausa por cancelar tarde.';
+  if(activos(yo)>=3)return 'Ya tienes 3 pedidos activos. Cierra uno primero.';
+  if(!visible(p))return 'Ese pedido ya no está disponible.';
+  if(!(sub>0))return 'Escribe el total de los productos.';
+  if(!p.items&&!d.det?.trim())return 'Escucha la nota y escribe lo que vas a enviar.';
+  if(p.pago==='Fiado'&&!puedeFiar(p,yo,sub+env))return 'Ese total pasa del límite de fiado.';
+  Object.assign(p,{detalle:p.items?'':d.det.trim(),col:yo,sub,envio:env,limite:now()+5*MIN,cambio:(d.cam||'').trim(),estado:'por_aprobar'})},
+ salir:p=>{p.estado='camino';p.moto=(draft[p.id]||{}).moto||'Entrega propia'},
+ soltar:p=>{if(now()-p.aprobado>3*MIN)S.bloq[yo]=now()+10*MIN;liberar(p)},
+ cerrar:p=>{if(p.estado!=='camino')return;
+  if(p.pago==='Fiado'){if(!puedeFiar(p,yo,total(p)))return 'Pasa del límite de fiado.';
+   S.mov.push({id:'mov-'+p.id,col:yo,tel:p.tel,nombre:p.nombre,tipo:'fiado',monto:total(p),nota:'Pedido #'+p.n+': '+(p.detalle||p.items),fecha:new Date().toISOString()})}
+  p.estado='entregado'}
+};
+document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;
+ if(b.dataset.v){vista=b.dataset.v;render()}
+ if(b.dataset.a){load();const p=S.p.find(x=>x.id===b.dataset.id);if(!p)return;const err=acciones[b.dataset.a](p);if(err)alert(err);else save()}});
+document.addEventListener('input',e=>{const {d,id}=e.target.dataset;if(d)(draft[id]??={})[d]=e.target.value});
+$('#f').sector.innerHTML=Object.keys(SECT).map(s=>`<option>${s}</option>`).join('');
+$('#yo').innerHTML=COL.map((c,i)=>`<option value="${i}">${c}</option>`).join('');
+$('#yo').onchange=e=>{yo=+e.target.value;draft={};render()};
+$('#ext').onchange=e=>{S.ext[yo]=e.target.checked;save()};
+$('#skip').onclick=()=>{S.skew+=MIN;save()};
+$('#f').onsubmit=e=>{e.preventDefault();const d=Object.fromEntries(new FormData(e.target));d.tel=tel(d.tel);
+ if(d.tel.length!==10)return alert('El WhatsApp debe tener 10 dígitos.');
+ if(d.pago==='Fiado'&&!APROB.some(a=>a[d.tel]))return alert('Todavía no tienes fiado aprobado. Elige efectivo o transferencia.');
+ if(grabador?.state==='recording')return alert('Detén la grabación antes de publicar.');
+ if(!d.items.trim()&&!audio)return alert('Escribe tu pedido o graba una nota de voz.');
+ load();S.p.push({...d,items:d.items.trim(),audio,ext:!!d.ext,id:Date.now().toString(36),n:S.p.length+1,estado:'publicado',ronda:1,vence:now()+2.5*MIN,no:[],col:null});save();e.target.items.value='';ponerAudio('')};
+let grabador, audio='';
+const ponerAudio=a=>{audio=a;$('#previa').hidden=!a;$('#previa audio').src=a};
+$('#borrar').onclick=()=>ponerAudio('');
+$('#rec').onclick=async()=>{const b=$('#rec');
+ if(grabador?.state==='recording')return grabador.stop();
+ if(b.disabled)return;b.disabled=true;
+ try{const mic=await navigator.mediaDevices.getUserMedia({audio:true}),partes=[];
+  grabador=new MediaRecorder(mic,{audioBitsPerSecond:24000});
+  const corte=setTimeout(()=>grabador.stop(),30000);
+  grabador.ondataavailable=e=>partes.push(e.data);
+  grabador.onstop=()=>{clearTimeout(corte);mic.getTracks().forEach(t=>t.stop());b.textContent='🎤 Grabar de nuevo';
+   const r=new FileReader();r.onload=()=>ponerAudio(r.result);r.readAsDataURL(new Blob(partes,{type:grabador.mimeType}))};
+  grabador.start();b.textContent='⏹ Detener grabación';
+ }catch(e){alert('No pude usar el micrófono. Dale permiso o escribe el pedido.')}
+ b.disabled=false};
+$('#exp').onclick=()=>{const mov=S.mov.filter(m=>m.col===yo);
+ const data={origen:'colmadoaltoque',negocio:COL[yo],clientes:[...new Map(mov.map(m=>[m.tel,{id:'tel-'+m.tel,nombre:m.nombre,telefono:m.tel}])).values()],
+  movimientos:mov.map(({id,tel,tipo,monto,nota,fecha})=>({id,cliente_id:'tel-'+tel,tipo,monto,nota,fecha}))};
+ const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));a.download='fiados-cobrafacil.json';a.click()};
+addEventListener('storage',()=>{load();render()});
+load();render();setInterval(tick,1000);
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+</script></body></html>

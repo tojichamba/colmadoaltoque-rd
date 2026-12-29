@@ -51,5 +51,20 @@
   <script src="js/estados.js"></script>
   <script src="js/gps.js"></script>
   <script src="js/perfil.js"></script>
+  <script>
+    (function () {
+      const btns = Array.from(document.querySelectorAll('nav button[data-v]'));
+      const secs = Array.from(document.querySelectorAll('main section[data-vista]'));
+      function mostrar(v) {
+        secs.forEach((s) => { s.hidden = s.dataset.vista !== v; });
+        btns.forEach((b) => { b.setAttribute('aria-pressed', String(b.dataset.v === v)); });
+      }
+      document.addEventListener('click', (e) => {
+        const btn = e.target.closest('nav button[data-v]');
+        if (btn) mostrar(btn.dataset.v);
+      });
+      mostrar('v');
+    })();
+  </script>
 </body>
 </html>
